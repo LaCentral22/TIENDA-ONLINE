@@ -24,12 +24,17 @@ function igualSeguro(a, b) {
   return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y);
 }
 
-// ---------- Base de datos de pedidos (Upstash Redis / Vercel KV) ----------
+// ---------- Base de datos de pedidos (Redis) ----------
+// Funciona con la conexión REST de Upstash (KV_REST_API_URL / KV_REST_API_TOKEN)
+// o con una URL normal de Redis (redis:// o rediss://), como MY_CENTRAL22_REDIS_URL.
+const net = require('net');
+const tls = require('tls');
+
 function buscarVar(sufijos) {
   for (const suf of sufijos) {
     if (process.env[suf]) return process.env[suf];
   }
-  // Acepta también nombres con prefijo (por ejemplo STORAGE_KV_REST_API_URL)
+  // Acepta también nombres con prefijo (por ejemplo MY_CENTRAL22_REDIS_URL)
   for (const nombre of Object.keys(process.env)) {
     for (const suf of sufijos) {
       if (nombre.endsWith('_' + suf) && process.env[nombre]) return process.env[nombre];
@@ -41,19 +46,115 @@ function buscarVar(sufijos) {
 function kvConfig() {
   const url = buscarVar(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL']);
   const token = buscarVar(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN']);
-  if (!url || !token) {
-    // Solo nombres (nunca valores) para saber qué conectó Vercel
-    const vistas = Object.keys(process.env).filter(n => /KV|REDIS|UPSTASH/i.test(n));
-    throw new Error('Falta conectar la base de datos de pedidos (Upstash Redis) en Vercel. Variables encontradas: ' + (vistas.length ? vistas.join(', ') : 'ninguna'));
+  if (url && token) return { tipo: 'rest', url: url.replace(/\/+$/, ''), token };
+  const redisUrl = buscarVar(['REDIS_URL', 'KV_URL']);
+  if (redisUrl && /^rediss?:\/\//i.test(redisUrl)) return { tipo: 'tcp', url: redisUrl };
+  // Solo nombres (nunca valores) para saber qué conectó Vercel
+  const vistas = Object.keys(process.env).filter(n => /KV|REDIS|UPSTASH/i.test(n));
+  throw new Error('Falta conectar la base de datos de pedidos (Redis) en Vercel. Variables encontradas: ' + (vistas.length ? vistas.join(', ') : 'ninguna'));
+}
+
+// Cliente mínimo de Redis (protocolo RESP) sin dependencias externas.
+function codificar(args) {
+  let out = `*${args.length}\r\n`;
+  for (const a of args) {
+    const b = Buffer.from(String(a), 'utf8');
+    out += `$${b.length}\r\n` + b.toString('utf8') + '\r\n';
   }
-  return { url: url.replace(/\/+$/, ''), token };
+  return out;
+}
+
+// Lee una respuesta RESP desde buf en la posición pos. Devuelve { valor, pos } o null si falta data.
+function leerRespuesta(buf, pos) {
+  if (pos >= buf.length) return null;
+  const fin = buf.indexOf('\r\n', pos);
+  if (fin === -1) return null;
+  const tipo = String.fromCharCode(buf[pos]);
+  const linea = buf.toString('utf8', pos + 1, fin);
+  const sig = fin + 2;
+  if (tipo === '+') return { valor: linea, pos: sig };
+  if (tipo === '-') return { valor: new Error(linea), pos: sig };
+  if (tipo === ':') return { valor: Number(linea), pos: sig };
+  if (tipo === '$') {
+    const n = parseInt(linea, 10);
+    if (n === -1) return { valor: null, pos: sig };
+    if (buf.length < sig + n + 2) return null;
+    return { valor: buf.toString('utf8', sig, sig + n), pos: sig + n + 2 };
+  }
+  if (tipo === '*') {
+    const n = parseInt(linea, 10);
+    if (n === -1) return { valor: null, pos: sig };
+    const arr = [];
+    let p = sig;
+    for (let i = 0; i < n; i++) {
+      const r = leerRespuesta(buf, p);
+      if (!r) return null;
+      arr.push(r.valor);
+      p = r.pos;
+    }
+    return { valor: arr, pos: p };
+  }
+  throw new Error('Respuesta de Redis no reconocida');
+}
+
+function redisTcp(redisUrl, comando) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(redisUrl);
+    const seguro = u.protocol === 'rediss:';
+    const puerto = Number(u.port) || 6379;
+    const usuario = decodeURIComponent(u.username || '');
+    const clave = decodeURIComponent(u.password || '');
+    const db = (u.pathname || '').replace('/', '');
+
+    const comandos = [];
+    if (clave) comandos.push(usuario ? ['AUTH', usuario, clave] : ['AUTH', clave]);
+    if (db && db !== '0') comandos.push(['SELECT', db]);
+    comandos.push(comando);
+
+    const opciones = { host: u.hostname, port: puerto };
+    const socket = seguro ? tls.connect({ ...opciones, servername: u.hostname }) : net.connect(opciones);
+    let buf = Buffer.alloc(0);
+    const respuestas = [];
+    let pos = 0;
+    let terminado = false;
+    const acabar = (err, val) => {
+      if (terminado) return;
+      terminado = true;
+      clearTimeout(timer);
+      socket.destroy();
+      err ? reject(err) : resolve(val);
+    };
+    const timer = setTimeout(() => acabar(new Error('Base de datos: tiempo de espera agotado')), 8000);
+
+    socket.on(seguro ? 'secureConnect' : 'connect', () => {
+      socket.write(comandos.map(codificar).join(''));
+    });
+    socket.on('data', chunk => {
+      buf = Buffer.concat([buf, chunk]);
+      try {
+        let r;
+        while (respuestas.length < comandos.length && (r = leerRespuesta(buf, pos))) {
+          respuestas.push(r.valor);
+          pos = r.pos;
+        }
+      } catch (e) { return acabar(e); }
+      if (respuestas.length === comandos.length) {
+        const error = respuestas.find(v => v instanceof Error);
+        if (error) return acabar(new Error('Base de datos: ' + error.message));
+        acabar(null, respuestas[respuestas.length - 1]);
+      }
+    });
+    socket.on('error', e => acabar(new Error('Base de datos: ' + e.message)));
+    socket.on('close', () => acabar(new Error('Base de datos: conexión cerrada')));
+  });
 }
 
 async function kv(comando) {
-  const { url, token } = kvConfig();
-  const r = await fetch(url, {
+  const cfg = kvConfig();
+  if (cfg.tipo === 'tcp') return redisTcp(cfg.url, comando);
+  const r = await fetch(cfg.url, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(comando)
   });
   const data = await r.json().catch(() => ({}));
@@ -180,3 +281,4 @@ module.exports = {
   enviarCorreo, correoAdmin,
   esc, rd, fechaRD, marco, tablaArticulos, bloqueCliente, bloquePago
 };
+
