@@ -25,10 +25,27 @@ function igualSeguro(a, b) {
 }
 
 // ---------- Base de datos de pedidos (Upstash Redis / Vercel KV) ----------
+function buscarVar(sufijos) {
+  for (const suf of sufijos) {
+    if (process.env[suf]) return process.env[suf];
+  }
+  // Acepta también nombres con prefijo (por ejemplo STORAGE_KV_REST_API_URL)
+  for (const nombre of Object.keys(process.env)) {
+    for (const suf of sufijos) {
+      if (nombre.endsWith('_' + suf) && process.env[nombre]) return process.env[nombre];
+    }
+  }
+  return '';
+}
+
 function kvConfig() {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) throw new Error('Falta conectar la base de datos de pedidos (Upstash Redis) en Vercel');
+  const url = buscarVar(['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL']);
+  const token = buscarVar(['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN']);
+  if (!url || !token) {
+    // Solo nombres (nunca valores) para saber qué conectó Vercel
+    const vistas = Object.keys(process.env).filter(n => /KV|REDIS|UPSTASH/i.test(n));
+    throw new Error('Falta conectar la base de datos de pedidos (Upstash Redis) en Vercel. Variables encontradas: ' + (vistas.length ? vistas.join(', ') : 'ninguna'));
+  }
   return { url: url.replace(/\/+$/, ''), token };
 }
 
