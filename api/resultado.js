@@ -66,7 +66,7 @@ module.exports = async function handler(req, res) {
         replyTo: U.correoAdmin() || undefined,
         subject: `Confirmación de tu pedido ${pedidoId} · La Central Moda`,
         html: U.marco(`¡Gracias por tu compra, ${U.esc(pedido.cliente.nombre.split(' ')[0])}!`, `
-          <p>Tu pago fue <strong style="color:#1d7a35">aprobado</strong> y tu pedido está confirmado. Te contactaremos para coordinar la entrega.</p>
+          <p>Tu pago fue <strong style="color:#1d7a35">aprobado</strong> y tu pedido está confirmado. Te escribiremos a este correo para coordinar la entrega.</p>
           <table style="width:100%;font-size:14px;line-height:1.6;margin:10px 0">
             <tr><td style="color:#777;width:170px">Número de pedido</td><td><strong>${U.esc(pedidoId)}</strong></td></tr>
             <tr><td style="color:#777">Fecha</td><td>${U.fechaRD(pedido.creado)}</td></tr>
@@ -75,7 +75,7 @@ module.exports = async function handler(req, res) {
           </table>
           <h3 style="font-size:15px;margin:18px 0 4px">Tu pedido</h3>${U.tablaArticulos(pedido)}
           <h3 style="font-size:15px;margin:18px 0 4px">Envío a</h3>
-          <p style="margin:0;line-height:1.6">${U.esc(pedido.cliente.nombre)}<br>${U.esc(pedido.cliente.direccion)}<br>${U.esc(pedido.cliente.provincia)}<br>Tel.: ${U.esc(pedido.cliente.telefono)}</p>
+          <p style="margin:0;line-height:1.6">${U.esc(pedido.cliente.nombre)}<br>${U.esc(pedido.cliente.direccion)}<br>${U.esc(pedido.cliente.provincia)}</p>
           <p style="margin-top:20px;font-size:13px;color:#777">Guarda este correo como comprobante. Si tienes alguna pregunta, responde a este mensaje indicando tu número de pedido.</p>`)
       });
     } else if (pedido && estado === 'declinado') {
