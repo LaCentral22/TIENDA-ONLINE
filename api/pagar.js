@@ -26,12 +26,11 @@ module.exports = async function handler(req, res) {
     const cliente = {
       nombre: limpiar(c.name, 80),
       email: limpiar(c.email, 120).toLowerCase(),
-      telefono: limpiar(c.phone, 30),
       direccion: limpiar(c.address, 200),
       provincia: limpiar(c.state, 80)
     };
-    if (!cliente.nombre || !cliente.direccion || !cliente.provincia || !cliente.telefono) {
-      return res.status(400).json({ error: 'Completa nombre, teléfono, dirección y provincia.' });
+    if (!cliente.nombre || !cliente.direccion || !cliente.provincia) {
+      return res.status(400).json({ error: 'Completa nombre, dirección y provincia.' });
     }
     if (!EMAIL_OK.test(cliente.email)) {
       return res.status(400).json({ error: 'Escribe un correo electrónico válido para recibir la confirmación.' });
