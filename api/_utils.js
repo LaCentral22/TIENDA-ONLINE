@@ -177,14 +177,106 @@ async function marcarProcesado(id) {
   return r === 'OK';
 }
 
-// ---------- Correo (Resend) ----------
-async function enviarCorreo({ to, subject, html, replyTo }) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
-  if (!apiKey || !from) {
-    console.error('Correo no enviado: faltan RESEND_API_KEY o EMAIL_FROM');
+// ---------- Correo ----------
+// Principal: Resend (RESEND_API_KEY). Remitente: EMAIL_FROM o tiendadigital@lacentralmoda.online.
+// Respaldo: Gmail por SMTP (GMAIL_APP_PASSWORD), solo si Resend no está configurado.
+
+const b64 = s => Buffer.from(String(s), 'utf8').toString('base64');
+const cabecera = s => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
+const limpiarDir = s => String(s || '').replace(/[\r\n<>]/g, '').trim();
+
+function smtpEnviar({ user, pass, fromName, to, subject, html, replyTo }) {
+  return new Promise((resolve, reject) => {
+    const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+    const port = Number(process.env.SMTP_PORT || 465);
+    const sock = tls.connect({ host, port, servername: host });
+    let buf = '';
+    let espera = null;
+    const cola = [];
+    const temporizador = setTimeout(() => { sock.destroy(); reject(new Error('SMTP: tiempo de espera agotado')); }, 15000);
+
+    sock.setEncoding('utf8');
+    sock.on('data', d => {
+      buf += d;
+      // Separa respuestas completas: termina en una línea "NNN texto" (no "NNN-")
+      let lineas = buf.split('\r\n');
+      let inicio = 0;
+      for (let i = 0; i < lineas.length - 1; i++) {
+        if (/^\d{3}(?: |$)/.test(lineas[i])) {
+          cola.push(lineas.slice(inicio, i + 1).join('\n'));
+          inicio = i + 1;
+        }
+      }
+      buf = lineas.slice(inicio).join('\r\n');
+      while (espera && cola.length) { const e = espera; espera = null; e(cola.shift()); }
+    });
+    sock.on('error', e => { clearTimeout(temporizador); reject(e); });
+    sock.on('close', () => { clearTimeout(temporizador); reject(new Error('SMTP: Gmail cerró la conexión')); });
+
+    const leer = () => new Promise(r => { if (cola.length) r(cola.shift()); else espera = r; });
+    const paso = async (cmd, codigo, ocultar) => {
+      if (cmd !== null) sock.write(cmd + '\r\n');
+      const resp = await leer();
+      if (!resp.startsWith(String(codigo))) {
+        throw new Error(`SMTP ${ocultar ? '(credenciales)' : (cmd || 'saludo')} -> ${resp}`);
+      }
+      return resp;
+    };
+
+    (async () => {
+      await paso(null, 220);
+      await paso('EHLO lacentralmoda', 250);
+      await paso('AUTH LOGIN', 334);
+      await paso(b64(user), 334, true);
+      await paso(b64(pass), 235, true);
+      await paso(`MAIL FROM:<${user}>`, 250);
+      await paso(`RCPT TO:<${to}>`, 250);
+      await paso('DATA', 354);
+      const mensaje = [
+        `From: ${cabecera(fromName)} <${user}>`,
+        `To: <${to}>`,
+        ...(replyTo ? [`Reply-To: <${replyTo}>`] : []),
+        `Subject: ${cabecera(subject)}`,
+        `Date: ${new Date().toUTCString()}`,
+        `Message-ID: <${Date.now()}.${Math.random().toString(36).slice(2)}@${user.split('@')[1] || 'gmail.com'}>`,
+        'MIME-Version: 1.0',
+        'Content-Type: text/html; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        b64(html).replace(/.{1,76}/g, '$&\r\n').trimEnd(),
+        '.'
+      ].join('\r\n');
+      await paso(mensaje, 250);
+      sock.write('QUIT\r\n');
+      sock.end();
+      clearTimeout(temporizador);
+      resolve(true);
+    })().catch(e => { clearTimeout(temporizador); sock.destroy(); reject(e); });
+  });
+}
+
+async function enviarGmail({ to, subject, html, replyTo }) {
+  const user = limpiarDir(process.env.GMAIL_USER || 'lacentralmodaa@gmail.com');
+  const pass = String(process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
+  try {
+    await smtpEnviar({
+      user, pass,
+      fromName: process.env.EMAIL_NOMBRE || 'La Central Moda',
+      to, subject, html, replyTo
+    });
+    console.log('Correo enviado (Gmail) a', to);
+    return true;
+  } catch (e) {
+    console.error('Gmail fallo:', e.message);
     return false;
   }
+}
+
+async function enviarResend({ to, subject, html, replyTo }) {
+  const apiKey = String(process.env.RESEND_API_KEY || '').trim();
+  let from = String(process.env.EMAIL_FROM || 'tiendadigital@lacentralmoda.online').trim();
+  // Si EMAIL_FROM es solo la dirección, se añade el nombre de la tienda
+  if (from && !from.includes('<')) from = `${process.env.EMAIL_NOMBRE || 'La Central Moda'} <${from}>`;
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -195,11 +287,26 @@ async function enviarCorreo({ to, subject, html, replyTo }) {
       console.error('Resend error', r.status, await r.text());
       return false;
     }
+    console.log('Correo enviado (Resend) a', to);
     return true;
   } catch (e) {
-    console.error('Resend fallo', e);
+    console.error('Resend fallo:', e.message);
     return false;
   }
+}
+
+async function enviarCorreo({ to, subject, html, replyTo }) {
+  const destino = limpiarDir(to);
+  const responder = replyTo ? limpiarDir(replyTo) : undefined;
+  if (!destino) {
+    console.error('Correo no enviado: destinatario vacío');
+    return false;
+  }
+  const datos = { to: destino, subject, html, replyTo: responder };
+  if (process.env.RESEND_API_KEY) return enviarResend(datos);
+  if (process.env.GMAIL_APP_PASSWORD) return enviarGmail(datos);
+  console.error('Correo no enviado: falta RESEND_API_KEY en las variables de Vercel');
+  return false;
 }
 
 function correoAdmin() {
@@ -252,7 +359,6 @@ function bloqueCliente(p) {
   return `<table style="width:100%;font-size:14px;line-height:1.6">
     <tr><td style="color:#777;width:140px">Nombre</td><td>${esc(c.nombre)}</td></tr>
     <tr><td style="color:#777">Correo</td><td>${esc(c.email)}</td></tr>
-    <tr><td style="color:#777">Teléfono</td><td>${esc(c.telefono)}</td></tr>
     <tr><td style="color:#777">Dirección</td><td>${esc(c.direccion)}</td></tr>
     <tr><td style="color:#777">Provincia / Ciudad</td><td>${esc(c.provincia)}</td></tr>
   </table>`;
@@ -281,4 +387,3 @@ module.exports = {
   enviarCorreo, correoAdmin,
   esc, rd, fechaRD, marco, tablaArticulos, bloqueCliente, bloquePago
 };
-
