@@ -70,13 +70,16 @@ module.exports = async function handler(req, res) {
           <table style="width:100%;font-size:14px;line-height:1.6;margin:10px 0">
             <tr><td style="color:#777;width:170px">Número de pedido</td><td><strong>${U.esc(pedidoId)}</strong></td></tr>
             <tr><td style="color:#777">Fecha</td><td>${U.fechaRD(pedido.creado)}</td></tr>
+            <tr><td style="color:#777">Comercio</td><td>LA CENTRAL MODA · www.lacentralmoda.online</td></tr>
+            <tr><td style="color:#777">Tipo de transacción</td><td>Venta</td></tr>
+            <tr><td style="color:#777">Monto cobrado</td><td><strong>${U.rd(pedido.totalRD)}</strong> (Pesos Dominicanos)</td></tr>
             <tr><td style="color:#777">Código de autorización</td><td>${U.esc(r.AuthorizationCode)}</td></tr>
             ${r.CardNumber ? `<tr><td style="color:#777">Tarjeta</td><td>${U.esc(r.CardNumber)}</td></tr>` : ''}
           </table>
           <h3 style="font-size:15px;margin:18px 0 4px">Tu pedido</h3>${U.tablaArticulos(pedido)}
           <h3 style="font-size:15px;margin:18px 0 4px">Envío a</h3>
           <p style="margin:0;line-height:1.6">${U.esc(pedido.cliente.nombre)}<br>${U.esc(pedido.cliente.direccion)}<br>${U.esc(pedido.cliente.provincia)}</p>
-          <p style="margin-top:20px;font-size:13px;color:#777">Guarda este correo como comprobante. Si tienes alguna pregunta, responde a este mensaje indicando tu número de pedido.</p>`)
+          <p style="margin-top:20px;font-size:13px;color:#777">Guarda este correo como comprobante. Si tienes alguna pregunta, responde a este mensaje indicando tu número de pedido. Puedes cancelar sin costo antes del despacho, y solicitar cambios o devoluciones dentro de los 15 días siguientes a la entrega.</p>`)
       });
     } else if (pedido && estado === 'declinado') {
       await U.enviarCorreo({
