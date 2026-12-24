@@ -335,7 +335,9 @@ function marco(titulo, cuerpo) {
       <h2 style="margin:0 0 16px;font-size:20px">${titulo}</h2>
       ${cuerpo}
     </div>
-    <p style="text-align:center;font-size:11px;color:#888;margin-top:14px">La Central Moda · Pagos procesados por Azul en RD$</p>
+    <p style="text-align:center;font-size:11px;color:#888;margin-top:14px;line-height:1.6">LA CENTRAL MODA · <a href="https://www.lacentralmoda.online" style="color:#9a7b1c">www.lacentralmoda.online</a> · Santo Domingo, Distrito Nacional, República Dominicana<br>
+    Atención al cliente: lacentralmodaa@gmail.com · Pagos procesados por Azul en RD$<br>
+    <a href="https://www.lacentralmoda.online/#devoluciones" style="color:#9a7b1c">Cambios y Devoluciones</a> · <a href="https://www.lacentralmoda.online/#cancelaciones" style="color:#9a7b1c">Cancelaciones</a> · <a href="https://www.lacentralmoda.online/#terminos" style="color:#9a7b1c">Términos y Condiciones</a></p>
   </div></body></html>`;
 }
 
