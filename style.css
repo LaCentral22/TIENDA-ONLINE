@@ -1341,3 +1341,18 @@ body {
 .product-card:hover .product-main-img {
   transform: scale(1.05);
 }
+
+/* Logos de tarjetas y de seguridad (Visa Secure / Mastercard ID Check) */
+.payment-badges { align-items: center; }
+.pay-logo {
+  height: 30px;
+  width: auto;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--border-subtle);
+  display: block;
+}
+.pay-logo.secure { height: 34px; }
+.secure-badges { gap: 10px; }
+@media (max-width: 768px) {
+  .payment-badges { justify-content: center; }
+}
