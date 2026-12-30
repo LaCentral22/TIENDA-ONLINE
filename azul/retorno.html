@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Procesando tu pago · LA CENTRAL MODA</title>
+  <script>
+    // Página puente: Azul regresa aquí (dominio registrado) y pasamos al cliente,
+    // con todos los datos del pago, al servidor de la tienda.
+    (function () {
+      var TIENDA = 'https://www.lacentralmoda.online';
+      var q = new URLSearchParams(window.location.search);
+      var cancelado = (q.get('cancelado') || '').replace(/[^A-Za-z0-9-]/g, '');
+      var destino;
+      if (cancelado) destino = TIENDA + '/api/cancelado/' + encodeURIComponent(cancelado);
+      else if (q.get('OrderNumber')) destino = TIENDA + '/api/resultado' + window.location.search;
+      else destino = TIENDA + '/';
+      window.__destino = destino;
+      window.location.replace(destino);
+    })();
+  </script>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0a0c;color:#eee;font-family:Arial,sans-serif;text-align:center}
+    h1{font-family:Georgia,serif;color:#D4AF37;letter-spacing:3px;font-size:22px;margin:0 0 10px}
+    p{color:#aaa;font-size:15px;margin:6px 0}
+    a{color:#D4AF37}
+  </style>
+</head>
+<body>
+  <div>
+    <h1>LA CENTRAL MODA</h1>
+    <p>Estamos confirmando tu pago, un momento…</p>
+    <p id="manual" style="display:none">Si no avanzas automáticamente, <a id="enlace" href="https://www.lacentralmoda.online/">pulsa aquí</a>.</p>
+    <noscript><p>Activa JavaScript o <a href="https://www.lacentralmoda.online/">vuelve a la tienda</a>.</p></noscript>
+  </div>
+  <script>
+    setTimeout(function () {
+      if (window.__destino) document.getElementById('enlace').href = window.__destino;
+      document.getElementById('manual').style.display = 'block';
+    }, 3000);
+  </script>
+</body>
+</html>
