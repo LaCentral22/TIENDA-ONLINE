@@ -56,6 +56,10 @@ module.exports = async function handler(req, res) {
     const pedidoId = 'LCM-' + Date.now() + '-' + Math.floor(1000 + Math.random() * 9000);
     const site = U.siteUrl(req);
 
+    // Azul solo acepta regresar al dominio que tiene registrado (GitHub Pages).
+    // La página puente azul-retorno.html pasa al cliente, con todos los datos, a /api/resultado en este servidor.
+    const retorno = (process.env.AZUL_RETORNO_URL || 'https://lacentral22.github.io/TIENDA-ONLINE/azul-retorno.html').trim();
+
     const params = {
       MerchantId: merchantId,
       MerchantName: 'La Central Moda',
@@ -64,9 +68,9 @@ module.exports = async function handler(req, res) {
       OrderNumber: pedidoId,
       Amount: amountInCents,
       ITBIS: '000',
-      ApprovedUrl: `${site}/api/resultado`,
-      DeclinedUrl: `${site}/api/resultado`,
-      CancelUrl: `${site}/api/cancelado/${pedidoId}`,
+      ApprovedUrl: retorno,
+      DeclinedUrl: retorno,
+      CancelUrl: `${retorno}?cancelado=${pedidoId}`,
       UseCustomField1: '0',
       CustomField1Label: '',
       CustomField1Value: '',
